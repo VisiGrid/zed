@@ -116,16 +116,10 @@ pub enum UserTabbingPreference {
     InFullScreen,
 }
 
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    // Widely used private APIs; Apple uses them for their Terminal.app.
-    fn CGSMainConnectionID() -> id;
-    fn CGSSetWindowBackgroundBlurRadius(
-        connection_id: id,
-        window_id: NSInteger,
-        radius: i64,
-    ) -> i32;
-}
+// The legacy pre-Monterey blur path used private WindowServer APIs
+// (CGSMainConnectionID / CGSSetWindowBackgroundBlurRadius), which Mac App
+// Store review rejects. Removed: on AppKit < 12 blurred backgrounds are
+// simply not applied; modern macOS uses NSVisualEffectView below.
 
 #[ctor(unsafe)]
 unsafe fn build_classes() {
@@ -1540,17 +1534,8 @@ impl PlatformWindow for MacWindow {
             this.native_window.setBackgroundColor_(background_color);
 
             if NSAppKitVersionNumber < NSAppKitVersionNumber12_0 {
-                // Whether `-[NSVisualEffectView respondsToSelector:@selector(_updateProxyLayer)]`.
-                // On macOS Catalina/Big Sur `NSVisualEffectView` doesn’t own concrete sublayers
-                // but uses a `CAProxyLayer`. Use the legacy WindowServer API.
-                let blur_radius = if background_appearance == WindowBackgroundAppearance::Blurred {
-                    80
-                } else {
-                    0
-                };
-
-                let window_number = this.native_window.windowNumber();
-                CGSSetWindowBackgroundBlurRadius(CGSMainConnectionID(), window_number, blur_radius);
+                // Legacy WindowServer blur used private APIs (removed for Mac
+                // App Store compliance); pre-Monterey windows get no blur.
             } else {
                 // On newer macOS `NSVisualEffectView` manages the effect layer directly. Using it
                 // could have a better performance (it downsamples the backdrop) and more control
